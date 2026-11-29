@@ -1511,7 +1511,7 @@
                         <td style="text-align:center;">
                             <span class="wc-drag-handle" title="Перетягнути для зміни порядку">⠿</span>
                         </td>
-                        <td>
+                        <td class="col-name-cell">
                             <strong>${escapeHtml(item.name)}</strong>
                         </td>
                         <td>${escapeHtml(item.material || '-')}</td>
@@ -1585,7 +1585,7 @@
                         <td class="no-invoice">
                             <input type="checkbox" ${isSelected ? 'checked' : ''} onchange="setItemSelected('${item.id}', this.checked)">
                         </td>
-                        <td>
+                        <td class="col-name-cell">
                             <strong>${escapeHtml(item.name)}</strong>
                         </td>
                         <td class="col-mat-cell">${escapeHtml(item.material || '-')}</td>
@@ -1721,11 +1721,11 @@
                 }
             });
 
-            setDisplay('.col-mat-header, .col-mat-cell', columnVisibility.mat);
-            setDisplay('.col-dims-header, .col-dims-cell', columnVisibility.dims);
-            setDisplay('.col-price-header, .col-price-cell', columnVisibility.price);
-            setDisplay('.col-qty-header, .col-qty-cell', columnVisibility.qty);
-            setDisplay('.col-sum-header, .col-sum-cell', columnVisibility.sum);
+            setDisplay('.col-mat-header, .col-mat-cell', columnVisibility.mat !== false);
+            setDisplay('.col-dims-header, .col-dims-cell', columnVisibility.dims !== false);
+            setDisplay('.col-price-header, .col-price-cell', columnVisibility.price !== false);
+            setDisplay('.col-qty-header, .col-qty-cell', columnVisibility.qty !== false);
+            setDisplay('.col-sum-header, .col-sum-cell', columnVisibility.sum !== false);
         }
 
         window.enterInvoiceMode = function() {
@@ -1896,6 +1896,44 @@
             return { items: invoiceItems, dateStr, totalQty, grandTotal };
         }
 
+        function wrapCanvasText(ctx, text, maxWidth) {
+            if (!text) return [''];
+            const words = String(text).split(' ');
+            const lines = [];
+            let curLine = '';
+
+            for (let i = 0; i < words.length; i++) {
+                const w = words[i];
+                if (!w) continue;
+                const testLine = curLine ? (curLine + ' ' + w) : w;
+                if (ctx.measureText(testLine).width <= maxWidth) {
+                    curLine = testLine;
+                } else {
+                    if (curLine) {
+                        lines.push(curLine);
+                        curLine = '';
+                    }
+                    if (ctx.measureText(w).width > maxWidth) {
+                        let chunk = '';
+                        for (let c = 0; c < w.length; c++) {
+                            const testChunk = chunk + w[c];
+                            if (ctx.measureText(testChunk).width <= maxWidth) {
+                                chunk = testChunk;
+                            } else {
+                                if (chunk) lines.push(chunk);
+                                chunk = w[c];
+                            }
+                        }
+                        curLine = chunk;
+                    } else {
+                        curLine = w;
+                    }
+                }
+            }
+            if (curLine) lines.push(curLine);
+            return lines.length > 0 ? lines : [''];
+        }
+
         function createInvoiceCanvasBlob() {
             return new Promise((resolve) => {
                 const { items: invItems, dateStr, totalQty, grandTotal } = getInvoiceDataForExport();
@@ -1905,12 +1943,142 @@
 
                 const width = 840;
                 const headerHeight = 110;
-                const tableHeaderSpacing = 54;
-                const rowHeight = 44;
+                const tableHeaderSpacing = 42;
                 const footerBoxHeight = 66;
                 const bottomPadding = 45;
-                const rowsCount = Math.max(1, invItems.length);
-                const height = headerHeight + tableHeaderSpacing + (rowsCount * rowHeight) + footerBoxHeight + bottomPadding;
+
+                // Font presets
+                const fontTitle = 'bold 22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+                const fontSub = '14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+                const fontTh = 'bold 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+                const fontCell = '13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+                const fontCellBold = 'bold 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+
+                // Check active columns
+                const hasMat = columnVisibility.mat !== false;
+                const hasDims = columnVisibility.dims !== false;
+                const hasQty = columnVisibility.qty !== false;
+                const hasPrice = columnVisibility.price !== false;
+                const hasSum = columnVisibility.sum !== false;
+
+                // Measure content width for all non-name columns
+                ctx.font = fontTh;
+                const numHeaderW = ctx.measureText('№').width;
+                ctx.font = fontCell;
+                const maxNumW = Math.max(numHeaderW, ctx.measureText(String(invItems.length || 1)).width);
+                const numColWidth = Math.max(34, Math.ceil(maxNumW + 14));
+
+                let matColWidth = 0;
+                if (hasMat) {
+                    ctx.font = fontTh;
+                    const thW = ctx.measureText(currentLang === 'uk' ? 'МАТЕРІАЛ' : 'MATERIAL').width;
+                    ctx.font = fontCell;
+                    let maxW = thW;
+                    invItems.forEach(it => {
+                        const w = ctx.measureText(it.material || '-').width;
+                        if (w > maxW) maxW = w;
+                    });
+                    matColWidth = Math.max(50, Math.ceil(maxW + 16));
+                }
+
+                let dimsColWidth = 0;
+                if (hasDims) {
+                    ctx.font = fontTh;
+                    const thW = ctx.measureText(currentLang === 'uk' ? 'РОЗМІРИ' : 'DIMENSIONS').width;
+                    ctx.font = fontCell;
+                    let maxW = thW;
+                    invItems.forEach(it => {
+                        const dimsStr = (it.len && it.width) ? formatItemDims(it) : '-';
+                        const w = ctx.measureText(dimsStr).width;
+                        if (w > maxW) maxW = w;
+                    });
+                    dimsColWidth = Math.max(50, Math.ceil(maxW + 16));
+                }
+
+                let qtyColWidth = 0;
+                if (hasQty) {
+                    ctx.font = fontTh;
+                    const thW = ctx.measureText(currentLang === 'uk' ? 'К-СТЬ' : 'QTY').width;
+                    ctx.font = fontCell;
+                    let maxW = thW;
+                    invItems.forEach(it => {
+                        const qStr = String(it.qty || 1) + (currentLang === 'uk' ? ' шт' : ' pcs');
+                        const w = ctx.measureText(qStr).width;
+                        if (w > maxW) maxW = w;
+                    });
+                    qtyColWidth = Math.max(45, Math.ceil(maxW + 16));
+                }
+
+                let priceColWidth = 0;
+                if (hasPrice) {
+                    ctx.font = fontTh;
+                    const thW = ctx.measureText(currentLang === 'uk' ? 'ЦІНА' : 'PRICE').width;
+                    ctx.font = fontCell;
+                    let maxW = thW;
+                    invItems.forEach(it => {
+                        const pStr = parseFloat(it.price || 0).toFixed(2);
+                        const w = ctx.measureText(pStr).width;
+                        if (w > maxW) maxW = w;
+                    });
+                    priceColWidth = Math.max(50, Math.ceil(maxW + 16));
+                }
+
+                let sumColWidth = 0;
+                if (hasSum) {
+                    ctx.font = fontTh;
+                    const thW = ctx.measureText(currentLang === 'uk' ? 'СУМА' : 'TOTAL').width;
+                    ctx.font = fontCellBold;
+                    let maxW = thW;
+                    invItems.forEach(it => {
+                        const sumVal = (parseFloat(it.price || 0) * (it.qty || 1)).toFixed(2);
+                        const sumStr = sumVal + ' ' + t('curr');
+                        const w = ctx.measureText(sumStr).width;
+                        if (w > maxW) maxW = w;
+                    });
+                    sumColWidth = Math.max(55, Math.ceil(maxW + 16));
+                }
+
+                const totalTableWidth = width - 72; // 840 - 72 = 768
+                let otherColsTotal = numColWidth;
+                if (hasMat) otherColsTotal += matColWidth;
+                if (hasDims) otherColsTotal += dimsColWidth;
+                if (hasQty) otherColsTotal += qtyColWidth;
+                if (hasPrice) otherColsTotal += priceColWidth;
+                if (hasSum) otherColsTotal += sumColWidth;
+
+                const nameColWidth = Math.max(200, totalTableWidth - otherColsTotal);
+
+                // Build column definitions
+                const colDefs = [];
+                colDefs.push({ key: 'num', title: '№', width: numColWidth });
+                colDefs.push({ key: 'name', title: currentLang === 'uk' ? 'НАЗВА ВИРОБУ' : 'PRODUCT NAME', width: nameColWidth });
+                if (hasMat) colDefs.push({ key: 'mat', title: currentLang === 'uk' ? 'МАТЕРІАЛ' : 'MATERIAL', width: matColWidth });
+                if (hasDims) colDefs.push({ key: 'dims', title: currentLang === 'uk' ? 'РОЗМІРИ' : 'DIMENSIONS', width: dimsColWidth });
+                if (hasQty) colDefs.push({ key: 'qty', title: currentLang === 'uk' ? 'К-СТЬ' : 'QTY', width: qtyColWidth });
+                if (hasPrice) colDefs.push({ key: 'price', title: currentLang === 'uk' ? 'ЦІНА' : 'PRICE', width: priceColWidth });
+                if (hasSum) colDefs.push({ key: 'sum', title: currentLang === 'uk' ? 'СУМА' : 'TOTAL', width: sumColWidth });
+
+                let startX = 36;
+                colDefs.forEach(c => {
+                    c.x = startX;
+                    startX += c.width;
+                });
+
+                // Wrap product names and calculate dynamic row heights
+                ctx.font = fontCellBold;
+                let totalRowsHeight = 0;
+                const preparedItems = invItems.map(it => {
+                    const lines = wrapCanvasText(ctx, it.name, nameColWidth - 14);
+                    const rowH = Math.max(40, 20 + lines.length * 18);
+                    totalRowsHeight += rowH;
+                    return { item: it, lines: lines, rowHeight: rowH };
+                });
+
+                if (preparedItems.length === 0) {
+                    totalRowsHeight = 44;
+                }
+
+                const height = headerHeight + tableHeaderSpacing + totalRowsHeight + 16 + footerBoxHeight + bottomPadding;
 
                 canvas.width = width * scale;
                 canvas.height = height * scale;
@@ -1920,18 +2088,18 @@
                 ctx.fillStyle = '#ffffff';
                 ctx.fillRect(0, 0, width, height);
 
-                // Header Dark Graphite
+                // Header Dark Graphite Banner
                 ctx.fillStyle = '#24272a';
                 ctx.fillRect(0, 0, width, headerHeight);
 
                 // Header Title
                 ctx.fillStyle = '#ffffff';
-                ctx.font = 'bold 22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+                ctx.font = fontTitle;
                 ctx.fillText(currentLang === 'uk' ? 'РОЗРАХУНОК ЗАМОВЛЕННЯ' : 'ORDER CALCULATION', 36, 48);
 
                 // Header Date
                 ctx.fillStyle = '#cbd5e1';
-                ctx.font = '14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+                ctx.font = fontSub;
                 ctx.fillText(dateStr, 36, 78);
 
                 // Accent Line
@@ -1939,84 +2107,113 @@
                 ctx.fillRect(0, headerHeight - 4, width, 4);
 
                 // Table Header
-                let y = headerHeight + 30;
+                let curY = headerHeight + 28;
                 ctx.fillStyle = '#64748b';
-                ctx.font = 'bold 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                ctx.fillText('№', 36, y);
-                ctx.fillText(currentLang === 'uk' ? 'НАЗВА ВИРОБУ' : 'PRODUCT NAME', 80, y);
-                ctx.fillText(currentLang === 'uk' ? 'МАТЕРІАЛ' : 'MATERIAL', 340, y);
-                ctx.fillText(currentLang === 'uk' ? 'РОЗМІРИ' : 'DIMENSIONS', 470, y);
-                ctx.fillText(currentLang === 'uk' ? 'К-СТЬ' : 'QTY', 590, y);
-                ctx.fillText(currentLang === 'uk' ? 'ЦІНА' : 'PRICE', 660, y);
-                ctx.fillText(currentLang === 'uk' ? 'СУМА' : 'TOTAL', 740, y);
+                ctx.font = fontTh;
+                colDefs.forEach(col => {
+                    ctx.fillText(col.title, col.x, curY);
+                });
 
+                curY += 10;
                 ctx.strokeStyle = '#e2e8f0';
                 ctx.lineWidth = 1;
                 ctx.beginPath();
-                ctx.moveTo(36, y + 10);
-                ctx.lineTo(width - 36, y + 10);
+                ctx.moveTo(36, curY);
+                ctx.lineTo(width - 36, curY);
                 ctx.stroke();
 
-                y += 24;
+                curY += 4; // Start of row content
 
-                if (invItems.length === 0) {
+                if (preparedItems.length === 0) {
                     ctx.fillStyle = '#94a3b8';
-                    ctx.font = '14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                    ctx.fillText(currentLang === 'uk' ? 'Немає вибраних виробів' : 'No selected products', 36, y + 20);
-                    y += rowHeight;
+                    ctx.font = fontSub;
+                    ctx.fillText(currentLang === 'uk' ? 'Немає вибраних виробів' : 'No selected products', 36, curY + 22);
+                    curY += 44;
+                    ctx.strokeStyle = '#f1f5f9';
+                    ctx.beginPath();
+                    ctx.moveTo(36, curY);
+                    ctx.lineTo(width - 36, curY);
+                    ctx.stroke();
                 } else {
-                    invItems.forEach((it, idx) => {
+                    preparedItems.forEach((entry, idx) => {
+                        const it = entry.item;
+                        const lines = entry.lines;
+                        const rH = entry.rowHeight;
+                        const rowStartY = curY;
+                        const textY = rowStartY + 18;
+
                         const q = it.qty || 1;
                         const price = parseFloat(it.price || 0).toFixed(2);
                         const sum = (parseFloat(it.price || 0) * q).toFixed(2);
                         const dims = (it.len && it.width) ? formatItemDims(it) : '-';
 
-                        ctx.fillStyle = '#334155';
-                        ctx.font = '13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                        ctx.fillText(String(idx + 1), 36, y);
+                        colDefs.forEach(col => {
+                            if (col.key === 'num') {
+                                ctx.fillStyle = '#334155';
+                                ctx.font = fontCell;
+                                ctx.fillText(String(idx + 1), col.x, textY);
+                            } else if (col.key === 'name') {
+                                ctx.fillStyle = '#0f172a';
+                                ctx.font = fontCellBold;
+                                lines.forEach((lineText, lIdx) => {
+                                    ctx.fillText(lineText, col.x, textY + (lIdx * 18));
+                                });
+                            } else if (col.key === 'mat') {
+                                ctx.fillStyle = '#64748b';
+                                ctx.font = fontCell;
+                                ctx.fillText(it.material || '-', col.x, textY);
+                            } else if (col.key === 'dims') {
+                                ctx.fillStyle = '#64748b';
+                                ctx.font = fontCell;
+                                ctx.fillText(dims, col.x, textY);
+                            } else if (col.key === 'qty') {
+                                ctx.fillStyle = '#64748b';
+                                ctx.font = fontCell;
+                                ctx.fillText(String(q) + (currentLang === 'uk' ? ' шт' : ' pcs'), col.x, textY);
+                            } else if (col.key === 'price') {
+                                ctx.fillStyle = '#64748b';
+                                ctx.font = fontCell;
+                                ctx.fillText(price, col.x, textY);
+                            } else if (col.key === 'sum') {
+                                ctx.fillStyle = '#0f172a';
+                                ctx.font = fontCellBold;
+                                ctx.fillText(sum + ' ' + t('curr'), col.x, textY);
+                            }
+                        });
 
-                        ctx.fillStyle = '#0f172a';
-                        ctx.font = 'bold 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                        const nameText = it.name.length > 28 ? it.name.substring(0, 26) + '...' : it.name;
-                        ctx.fillText(nameText, 80, y);
-
-                        ctx.fillStyle = '#64748b';
-                        ctx.font = '13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                        const matText = (it.material || '-').length > 16 ? (it.material || '-').substring(0, 14) + '...' : (it.material || '-');
-                        ctx.fillText(matText, 340, y);
-                        ctx.fillText(dims, 470, y);
-                        ctx.fillText(String(q) + (currentLang === 'uk' ? ' шт' : ' pcs'), 590, y);
-                        ctx.fillText(price, 660, y);
-
-                        ctx.fillStyle = '#0f172a';
-                        ctx.font = 'bold 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                        ctx.fillText(sum + ' ' + t('curr'), 740, y);
-
+                        curY += rH;
                         ctx.strokeStyle = '#f1f5f9';
                         ctx.beginPath();
-                        ctx.moveTo(36, y + 14);
-                        ctx.lineTo(width - 36, y + 14);
+                        ctx.moveTo(36, curY);
+                        ctx.lineTo(width - 36, curY);
                         ctx.stroke();
-
-                        y += rowHeight;
                     });
                 }
 
-                // Footer Box - with guaranteed ample margin below
-                y += 14;
+                // Footer Box
+                curY += 16;
                 ctx.fillStyle = '#f8fafc';
-                ctx.fillRect(36, y, width - 72, footerBoxHeight);
+                ctx.fillRect(36, curY, width - 72, footerBoxHeight);
                 ctx.strokeStyle = '#e2e8f0';
                 ctx.lineWidth = 1;
-                ctx.strokeRect(36, y, width - 72, footerBoxHeight);
+                ctx.strokeRect(36, curY, width - 72, footerBoxHeight);
 
                 ctx.fillStyle = '#334155';
-                ctx.font = '14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                ctx.fillText((currentLang === 'uk' ? 'Разом товарів: ' : 'Total items: ') + totalQty + (currentLang === 'uk' ? ' шт.' : ' pcs.'), 56, y + 38);
+                ctx.font = fontSub;
+                if (hasQty) {
+                    ctx.fillText((currentLang === 'uk' ? 'Разом товарів: ' : 'Total items: ') + totalQty + (currentLang === 'uk' ? ' шт.' : ' pcs.'), 56, curY + 38);
+                } else {
+                    ctx.fillText((currentLang === 'uk' ? 'Позицій у замовленні: ' : 'Order positions: ') + invItems.length, 56, curY + 38);
+                }
 
-                ctx.fillStyle = '#0f172a';
-                ctx.font = 'bold 16px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-                ctx.fillText((currentLang === 'uk' ? 'ДО СПЛАТИ: ' : 'TOTAL TO PAY: ') + grandTotal.toFixed(2) + ' ' + t('curr'), 520, y + 38);
+                if (hasSum) {
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = 'bold 16px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+                    const totalText = (currentLang === 'uk' ? 'ДО СПЛАТИ: ' : 'TOTAL TO PAY: ') + grandTotal.toFixed(2) + ' ' + t('curr');
+                    const totalTextW = ctx.measureText(totalText).width;
+                    const totalX = Math.max(400, (width - 56) - totalTextW);
+                    ctx.fillText(totalText, totalX, curY + 38);
+                }
 
                 canvas.toBlob((blob) => resolve({ blob, canvas }), 'image/png');
             });
@@ -2061,21 +2258,59 @@
                 return;
             }
 
+            const hasMat = columnVisibility.mat !== false;
+            const hasDims = columnVisibility.dims !== false;
+            const hasPrice = columnVisibility.price !== false;
+            const hasQty = columnVisibility.qty !== false;
+            const hasSum = columnVisibility.sum !== false;
+
+            let colCount = 2; // № + Name
+            if (hasMat) colCount++;
+            if (hasDims) colCount++;
+            if (hasQty) colCount++;
+            if (hasPrice) colCount++;
+            if (hasSum) colCount++;
+
             const rowsHtml = invItems.map((it, idx) => {
                 const q = it.qty || 1;
                 const price = parseFloat(it.price || 0).toFixed(2);
                 const sum = (parseFloat(it.price || 0) * q).toFixed(2);
                 const dims = (it.len && it.width) ? formatItemDims(it) : '-';
-                return '<tr>' +
-                    '<td style="text-align:center;">' + (idx + 1) + '</td>' +
-                    '<td><strong>' + escapeHtml(it.name) + '</strong></td>' +
-                    '<td>' + escapeHtml(it.material || '-') + '</td>' +
-                    '<td>' + dims + '</td>' +
-                    '<td style="text-align:center;">' + q + '</td>' +
-                    '<td style="text-align:right;">' + price + ' ' + t('curr') + '</td>' +
-                    '<td style="text-align:right; font-weight:bold;">' + sum + ' ' + t('curr') + '</td>' +
-                '</tr>';
+                let row = '<tr>' +
+                    '<td class="col-compact" style="text-align:center;">' + (idx + 1) + '</td>' +
+                    '<td class="col-name"><strong>' + escapeHtml(it.name) + '</strong></td>';
+                if (hasMat) {
+                    row += '<td class="col-compact">' + escapeHtml(it.material || '-') + '</td>';
+                }
+                if (hasDims) {
+                    row += '<td class="col-compact">' + dims + '</td>';
+                }
+                if (hasQty) {
+                    row += '<td class="col-compact" style="text-align:center;">' + q + '</td>';
+                }
+                if (hasPrice) {
+                    row += '<td class="col-compact" style="text-align:right;">' + price + ' ' + t('curr') + '</td>';
+                }
+                if (hasSum) {
+                    row += '<td class="col-compact" style="text-align:right; font-weight:bold;">' + sum + ' ' + t('curr') + '</td>';
+                }
+                row += '</tr>';
+                return row;
             }).join('');
+
+            let thsHtml = '<th class="col-compact" style="text-align:center;">№</th><th class="col-name">' + (currentLang === 'uk' ? 'Назва виробу' : 'Product name') + '</th>';
+            if (hasMat) thsHtml += '<th class="col-compact">' + (currentLang === 'uk' ? 'Матеріал' : 'Material') + '</th>';
+            if (hasDims) thsHtml += '<th class="col-compact">' + (currentLang === 'uk' ? 'Розміри' : 'Dimensions') + '</th>';
+            if (hasQty) thsHtml += '<th class="col-compact" style="text-align:center;">' + (currentLang === 'uk' ? 'К-сть' : 'Qty') + '</th>';
+            if (hasPrice) thsHtml += '<th class="col-compact" style="text-align:right;">' + (currentLang === 'uk' ? 'Ціна' : 'Price') + '</th>';
+            if (hasSum) thsHtml += '<th class="col-compact" style="text-align:right;">' + (currentLang === 'uk' ? 'Сума' : 'Total') + '</th>';
+
+            let totalQtyHtml = hasQty
+                ? ('<div>' + (currentLang === 'uk' ? 'Разом одиниць товару' : 'Total items') + ': <strong>' + totalQty + ' шт.</strong></div>')
+                : ('<div>' + (currentLang === 'uk' ? 'Позицій у замовленні' : 'Order positions') + ': <strong>' + invItems.length + '</strong></div>');
+            let totalSumHtml = hasSum
+                ? ('<div>' + (currentLang === 'uk' ? 'До сплати' : 'Grand Total') + ': <strong style="font-size:18px;">' + grandTotal.toFixed(2) + ' ' + t('curr') + '</strong></div>')
+                : '';
 
             printWin.document.write(
                 '<!DOCTYPE html><html><head><meta charset="utf-8">' +
@@ -2085,21 +2320,22 @@
                     '.header { background: #24272a; color: #ffffff; padding: 20px 24px; border-radius: 6px; margin-bottom: 24px; }' +
                     '.header h1 { margin: 0 0 6px 0; font-size: 20px; }' +
                     '.header p { margin: 0; color: #94a3b8; font-size: 13px; }' +
-                    'table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }' +
+                    'table { width: 100%; border-collapse: collapse; margin-bottom: 24px; table-layout: auto; }' +
                     'th, td { border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 13px; }' +
                     'th { background: #f8fafc; font-weight: bold; }' +
+                    '.col-compact { width: 1%; white-space: nowrap; }' +
+                    '.col-name { width: auto; white-space: normal; word-break: break-word; overflow-wrap: break-word; }' +
+                    '.col-name strong { display: inline-block; white-space: normal; word-break: break-word; }' +
                     '.total-card { background: #f8fafc; border: 1px solid #cbd5e1; padding: 16px; border-radius: 6px; display: flex; justify-content: space-between; font-size: 15px; }' +
                     '@media print { body { padding: 0; } @page { margin: 1.5cm; } }' +
                 '</style></head><body>' +
                 '<div class="header"><h1>' + (currentLang === 'uk' ? 'РОЗРАХУНОК ЗАМОВЛЕННЯ' : 'ORDER CALCULATION') + '</h1><p>' + dateStr + '</p></div>' +
-                '<table><thead><tr>' +
-                    '<th>№</th><th>' + (currentLang === 'uk' ? 'Назва' : 'Name') + '</th><th>' + (currentLang === 'uk' ? 'Матеріал' : 'Material') + '</th><th>' + (currentLang === 'uk' ? 'Розміри' : 'Dimensions') + '</th><th>' + (currentLang === 'uk' ? 'К-сть' : 'Qty') + '</th><th>' + (currentLang === 'uk' ? 'Ціна' : 'Price') + '</th><th>' + (currentLang === 'uk' ? 'Сума' : 'Total') + '</th>' +
-                '</tr></thead><tbody>' +
-                (rowsHtml || '<tr><td colspan="7" style="text-align:center;">' + (currentLang === 'uk' ? 'Немає виробів' : 'No items') + '</td></tr>') +
+                '<table><thead><tr>' + thsHtml + '</tr></thead><tbody>' +
+                (rowsHtml || ('<tr><td colspan="' + colCount + '" style="text-align:center;">' + (currentLang === 'uk' ? 'Немає виробів' : 'No items') + '</td></tr>')) +
                 '</tbody></table>' +
                 '<div class="total-card">' +
-                    '<div>' + (currentLang === 'uk' ? 'Разом одиниць товару' : 'Total items') + ': <strong>' + totalQty + ' шт.</strong></div>' +
-                    '<div>' + (currentLang === 'uk' ? 'До сплати' : 'Grand Total') + ': <strong style="font-size:18px;">' + grandTotal.toFixed(2) + ' ' + t('curr') + '</strong></div>' +
+                    totalQtyHtml +
+                    totalSumHtml +
                 '</div>' +
                 '<script>window.onload = function() { window.print(); };</' + 'script>' +
                 '</body></html>'
@@ -2109,10 +2345,23 @@
 
         window.downloadInvoiceExcel = function() {
             const { items: invItems, dateStr, totalQty, grandTotal } = getInvoiceDataForExport();
+            const hasMat = columnVisibility.mat !== false;
+            const hasDims = columnVisibility.dims !== false;
+            const hasQty = columnVisibility.qty !== false;
+            const hasPrice = columnVisibility.price !== false;
+            const hasSum = columnVisibility.sum !== false;
+
             let csv = '\uFEFF'; // UTF-8 BOM
-            csv += (currentLang === 'uk' ? 'РОЗРАХУНОК ЗАМОВЛЕННЯ' : 'ORDER CALCULATION') + ';;;\n';
-            csv += (currentLang === 'uk' ? 'Дата' : 'Date') + ': ' + dateStr + ';;;\n\n';
-            csv += '№;' + (currentLang === 'uk' ? 'Назва виробу' : 'Product name') + ';' + (currentLang === 'uk' ? 'Матеріал' : 'Material') + ';' + (currentLang === 'uk' ? 'Розміри' : 'Dimensions') + ';' + (currentLang === 'uk' ? 'К-сть' : 'Qty') + ';' + (currentLang === 'uk' ? 'Ціна за од.' : 'Unit price') + ';' + (currentLang === 'uk' ? 'Сума' : 'Total') + '\n';
+            csv += (currentLang === 'uk' ? 'РОЗРАХУНОК ЗАМОВЛЕННЯ' : 'ORDER CALCULATION') + '\n';
+            csv += (currentLang === 'uk' ? 'Дата' : 'Date') + ': ' + dateStr + '\n\n';
+
+            let headers = ['№', currentLang === 'uk' ? 'Назва виробу' : 'Product name'];
+            if (hasMat) headers.push(currentLang === 'uk' ? 'Матеріал' : 'Material');
+            if (hasDims) headers.push(currentLang === 'uk' ? 'Розміри' : 'Dimensions');
+            if (hasQty) headers.push(currentLang === 'uk' ? 'К-сть' : 'Qty');
+            if (hasPrice) headers.push(currentLang === 'uk' ? 'Ціна за од.' : 'Unit price');
+            if (hasSum) headers.push(currentLang === 'uk' ? 'Сума' : 'Total');
+            csv += headers.join(';') + '\n';
 
             function cleanCsvField(val) {
                 let s = (val === null || val === undefined) ? '' : String(val);
@@ -2130,12 +2379,23 @@
                 const price = parseFloat(it.price || 0).toFixed(2);
                 const sum = (parseFloat(it.price || 0) * q).toFixed(2);
                 const dims = (it.len && it.width) ? formatItemDims(it) : '-';
-                const name = cleanCsvField(it.name);
-                const mat = cleanCsvField(it.material || '');
-                csv += (idx + 1) + ';' + name + ';' + mat + ';' + dims + ';' + q + ';' + price + ';' + sum + '\n';
+
+                let rowParts = [idx + 1, cleanCsvField(it.name)];
+                if (hasMat) rowParts.push(cleanCsvField(it.material || ''));
+                if (hasDims) rowParts.push(cleanCsvField(dims));
+                if (hasQty) rowParts.push(q);
+                if (hasPrice) rowParts.push(price);
+                if (hasSum) rowParts.push(sum);
+                csv += rowParts.join(';') + '\n';
             });
 
-            csv += '\n;;;;' + (currentLang === 'uk' ? 'РАЗОМ' : 'TOTAL') + ':;' + totalQty + ';' + grandTotal.toFixed(2) + ' ' + t('curr') + '\n';
+            let summaryParts = ['', cleanCsvField((currentLang === 'uk' ? 'РАЗОМ' : 'TOTAL') + ':')];
+            if (hasMat) summaryParts.push('');
+            if (hasDims) summaryParts.push('');
+            if (hasQty) summaryParts.push(totalQty);
+            if (hasPrice) summaryParts.push('');
+            if (hasSum) summaryParts.push(grandTotal.toFixed(2) + ' ' + t('curr'));
+            csv += '\n' + summaryParts.join(';') + '\n';
 
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
@@ -2162,9 +2422,14 @@
                     }).catch(() => {});
                 } else if (navigator.share) {
                     const { dateStr, totalQty, grandTotal } = getInvoiceDataForExport();
+                    const hasQty = columnVisibility.qty !== false;
+                    const hasSum = columnVisibility.sum !== false;
+                    let shareText = (currentLang === 'uk' ? 'Розрахунок замовлення' : 'Order Calculation') + ' (' + dateStr + ')';
+                    if (hasQty) shareText += ': ' + totalQty + (currentLang === 'uk' ? ' шт.' : ' pcs.');
+                    if (hasSum) shareText += (currentLang === 'uk' ? ' на суму ' : ' for ') + grandTotal.toFixed(2) + ' ' + t('curr');
                     navigator.share({
                         title: currentLang === 'uk' ? 'Розрахунок замовлення' : 'Order Calculation',
-                        text: (currentLang === 'uk' ? 'Розрахунок замовлення' : 'Order Calculation') + ' (' + dateStr + '): ' + totalQty + ' шт. на суму ' + grandTotal.toFixed(2) + ' ' + t('curr')
+                        text: shareText
                     }).catch(() => {});
                 } else {
                     window.downloadInvoicePng();
@@ -2174,6 +2439,12 @@
 
         window.emailInvoice = function() {
             const { items: invItems, dateStr, totalQty, grandTotal } = getInvoiceDataForExport();
+            const hasMat = columnVisibility.mat !== false;
+            const hasDims = columnVisibility.dims !== false;
+            const hasQty = columnVisibility.qty !== false;
+            const hasPrice = columnVisibility.price !== false;
+            const hasSum = columnVisibility.sum !== false;
+
             const subject = encodeURIComponent((currentLang === 'uk' ? 'Розрахунок замовлення' : 'Order Calculation') + ' (' + dateStr + ')');
             let body = (currentLang === 'uk' ? 'РОЗРАХУНОК ЗАМОВЛЕННЯ' : 'ORDER CALCULATION') + '\n';
             body += (currentLang === 'uk' ? 'Дата: ' : 'Date: ') + dateStr + '\n\n';
@@ -2182,12 +2453,29 @@
                 const q = it.qty || 1;
                 const price = parseFloat(it.price || 0).toFixed(2);
                 const sum = (parseFloat(it.price || 0) * q).toFixed(2);
-                const dims = (it.len && it.width) ? (' (' + formatItemDims(it) + ')') : '';
-                body += (idx + 1) + '. ' + it.name + dims + ' — ' + q + ' шт. × ' + price + ' = ' + sum + ' ' + t('curr') + '\n';
+                let line = (idx + 1) + '. ' + it.name;
+                if (hasMat && it.material) {
+                    line += ' [' + it.material + ']';
+                }
+                if (hasDims && it.len && it.width) {
+                    line += ' (' + formatItemDims(it) + ')';
+                }
+                let details = [];
+                if (hasQty) details.push(q + (currentLang === 'uk' ? ' шт.' : ' pcs.'));
+                if (hasPrice) details.push(price + ' ' + t('curr'));
+                if (hasSum) details.push((currentLang === 'uk' ? 'разом: ' : 'total: ') + sum + ' ' + t('curr'));
+                if (details.length > 0) {
+                    line += ' — ' + details.join(' × ');
+                }
+                body += line + '\n';
             });
 
-            body += '\n' + (currentLang === 'uk' ? 'Разом товарів: ' : 'Total items: ') + totalQty + ' шт.\n';
-            body += (currentLang === 'uk' ? 'ДО СПЛАТИ: ' : 'TOTAL TO PAY: ') + grandTotal.toFixed(2) + ' ' + t('curr') + '\n';
+            if (hasQty) {
+                body += '\n' + (currentLang === 'uk' ? 'Разом товарів: ' : 'Total items: ') + totalQty + ' шт.\n';
+            }
+            if (hasSum) {
+                body += (currentLang === 'uk' ? 'ДО СПЛАТИ: ' : 'TOTAL TO PAY: ') + grandTotal.toFixed(2) + ' ' + t('curr') + '\n';
+            }
 
             window.location.href = 'mailto:?subject=' + subject + '&body=' + encodeURIComponent(body);
         };

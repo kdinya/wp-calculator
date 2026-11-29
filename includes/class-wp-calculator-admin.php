@@ -520,11 +520,11 @@ class WpCalculatorAdmin {
                                                 <tr>
                                                     <th style="width:40px;" class="no-invoice"></th>
                                                     <th style="width:30px;" class="no-invoice"><input type="checkbox" id="select-all-top" onchange="toggleSelectAll(this.checked)"></th>
-                                                    <th data-i18n="lbl_add_name"><?php echo esc_html($t['lbl_add_name']); ?></th>
+                                                    <th class="col-name-header" data-i18n="lbl_add_name"><?php echo esc_html($t['lbl_add_name']); ?></th>
                                                     <th class="col-mat-header" data-i18n="col_material"><?php echo esc_html($t['col_material']); ?></th>
                                                     <th class="col-dims-header" data-i18n="col_dims"><?php echo esc_html($t['col_dims']); ?></th>
                                                     <th class="col-price-header" data-i18n="col_price_pc"><?php echo esc_html($t['col_price_pc']); ?></th>
-                                                    <th class="col-qty-header" style="width:90px;" data-i18n="col_qty"><?php echo esc_html($t['col_qty']); ?></th>
+                                                    <th class="col-qty-header" data-i18n="col_qty"><?php echo esc_html($t['col_qty']); ?></th>
                                                     <th class="col-sum-header" style="text-align:right;" data-i18n="col_sum"><?php echo esc_html($t['col_sum']); ?></th>
                                                     <th style="width:130px; text-align:right;" class="no-invoice" data-i18n="col_actions"><?php echo esc_html($t['col_actions']); ?></th>
                                                 </tr>
@@ -615,11 +615,11 @@ class WpCalculatorAdmin {
                                 <thead>
                                     <tr>
                                         <th style="width:40px;"></th>
-                                        <th data-i18n="lbl_add_name"><?php echo esc_html($t['lbl_add_name']); ?></th>
+                                        <th class="col-name-header" data-i18n="lbl_add_name"><?php echo esc_html($t['lbl_add_name']); ?></th>
                                         <th data-i18n="col_material"><?php echo esc_html($t['col_material']); ?></th>
                                         <th data-i18n="col_dims"><?php echo esc_html($t['col_dims']); ?></th>
                                         <th data-i18n="col_price_pc"><?php echo esc_html($t['col_price_pc']); ?></th>
-                                        <th style="width:160px; text-align:center;" data-i18n="col_status"><?php echo esc_html($t['col_status']); ?></th>
+                                        <th style="text-align:center;" data-i18n="col_status"><?php echo esc_html($t['col_status']); ?></th>
                                         <th style="width:130px; text-align:right;" data-i18n="col_actions"><?php echo esc_html($t['col_actions']); ?></th>
                                     </tr>
                                 </thead>

@@ -347,6 +347,35 @@
                 background: #fcfdfd;
             }
 
+            .tc-table th.col-name-header,
+            .tc-table td.col-name-cell {
+                width: auto !important;
+                white-space: normal !important;
+                word-break: break-word !important;
+                overflow-wrap: break-word !important;
+            }
+            .tc-table td.col-name-cell strong {
+                white-space: normal !important;
+                word-break: break-word !important;
+                overflow-wrap: break-word !important;
+                display: inline-block;
+            }
+            .tc-table th.col-mat-header,
+            .tc-table td.col-mat-cell,
+            .tc-table th.col-dims-header,
+            .tc-table td.col-dims-cell,
+            .tc-table th.col-price-header,
+            .tc-table td.col-price-cell,
+            .tc-table th.col-qty-header,
+            .tc-table td.col-qty-cell,
+            .tc-table th.col-sum-header,
+            .tc-table td.col-sum-cell,
+            .tc-table th.no-invoice,
+            .tc-table td.no-invoice {
+                width: 1% !important;
+                white-space: nowrap !important;
+            }
+
             .wc-drag-handle {
                 cursor: grab;
                 user-select: none;
