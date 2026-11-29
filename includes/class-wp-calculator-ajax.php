@@ -14,8 +14,6 @@ function wood_calc_get_stored_data() {
         return $cached_data;
     }
 
-    // Read legacy records first and the canonical record last so current settings
-    // and data always take precedence over historical backups.
     $storage_keys = array(
         'wood_calc_store_v3',
         'wood_calc_store_v4',
@@ -24,9 +22,7 @@ function wood_calc_get_stored_data() {
         'wood_calc_store',
     );
 
-    $merged_materials = array();
-    $merged_items = array();
-    $saved_settings = array(
+    $default_settings = array(
         'lang' => 'uk',
         'accent_color' => '#95b504',
         'wipe_on_uninstall' => false,
@@ -39,8 +35,58 @@ function wood_calc_get_stored_data() {
             'sum' => true,
         ),
     );
+
+    $primary_stored = get_option('wood_calc_store_v3', null);
+    $found_primary = (is_array($primary_stored) && !empty($primary_stored['initialized']));
+
+    if ($found_primary) {
+        $saved_settings = $default_settings;
+        if (!empty($primary_stored['settings']) && is_array($primary_stored['settings'])) {
+            foreach ($primary_stored['settings'] as $k => $v) {
+                if (array_key_exists($k, $saved_settings)) {
+                    $saved_settings[$k] = $v;
+                }
+            }
+        }
+
+        $materials = array();
+        if (!empty($primary_stored['materials']) && is_array($primary_stored['materials'])) {
+            foreach ($primary_stored['materials'] as $m) {
+                if (!is_array($m)) continue;
+                $m_id = isset($m['id']) ? (string) $m['id'] : (isset($m['name']) ? sanitize_title($m['name']) : '');
+                if ($m_id !== '') {
+                    $materials[] = wood_calc_normalize_material($m, $m_id);
+                }
+            }
+        }
+
+        $items = array();
+        if (!empty($primary_stored['items']) && is_array($primary_stored['items'])) {
+            foreach ($primary_stored['items'] as $item) {
+                if (!is_array($item)) continue;
+                $item_id = isset($item['id']) ? (string) $item['id'] : ('item_' . time() . '_' . wp_rand(100, 999));
+                $item['id'] = $item_id;
+                $items[] = $item;
+            }
+        }
+
+        $cached_data = array(
+            'materials' => $materials,
+            'items' => $items,
+            'settings' => $saved_settings,
+            'initialized' => true,
+        );
+
+        return $cached_data;
+    }
+
+    // Migration fallback: primary storage missing or not initialized.
+    // Read and merge across all historical storage keys without losing user data.
+    $merged_materials = array();
+    $merged_items = array();
+    $saved_settings = $default_settings;
+    $saved_settings_set = array();
     $found_storage = false;
-    $primary_stored = null;
 
     foreach ($storage_keys as $key) {
         $stored = get_option($key, null);
@@ -49,15 +95,13 @@ function wood_calc_get_stored_data() {
         }
 
         $found_storage = true;
-        if ($key === 'wood_calc_store_v3') {
-            $primary_stored = $stored;
-        }
 
         if (!empty($stored['settings']) && is_array($stored['settings'])) {
             foreach ($stored['settings'] as $setting_key => $setting_value) {
                 if (array_key_exists($setting_key, $saved_settings)) {
-                    if ($key === 'wood_calc_store_v3' || empty($primary_stored['settings']) || !array_key_exists($setting_key, $primary_stored['settings'])) {
+                    if (!isset($saved_settings_set[$setting_key])) {
                         $saved_settings[$setting_key] = $setting_value;
+                        $saved_settings_set[$setting_key] = true;
                     }
                 }
             }
@@ -101,12 +145,14 @@ function wood_calc_get_stored_data() {
         'materials' => array_values($merged_materials),
         'items' => array_values($merged_items),
         'settings' => $saved_settings,
-        'initialized' => $found_storage && (!empty($merged_materials) || !empty($merged_items)),
+        'initialized' => $found_storage,
     );
 
-    // Only write on read if primary storage was completely missing and had to be migrated from legacy
-    if ($found_storage && $primary_stored === null) {
+    // Persist migrated canonical data across all historical mirrors
+    if ($found_storage) {
         update_option('wood_calc_store_v3', $cached_data, false);
+        update_option('wood_calc_store_backup', $cached_data, false);
+        update_option('wood_calc_store_v4', $cached_data, false);
     }
 
     return $cached_data;
@@ -312,6 +358,8 @@ function wood_calc_save_data() {
     }
 
     update_option('wood_calc_store_v3', $save_payload, false);
+    update_option('wood_calc_store_backup', $save_payload, false);
+    update_option('wood_calc_store_v4', $save_payload, false);
 
     wp_send_json_success(array('message' => 'Дані успішно збережено.'));
 }

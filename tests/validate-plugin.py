@@ -101,6 +101,47 @@ def check_bilingual_readme():
     if '## Українська версія' not in c:
         raise Exception("README.md must have ## Українська версія section")
 
+def check_column_order():
+    admin_js = os.path.join(ROOT, 'assets', 'js', 'admin.js')
+    with open(admin_js, 'r', encoding='utf-8') as fp:
+        c = fp.read()
+    
+    # 1. Canvas colDefs: price before qty
+    p_pos = c.find("colDefs.push({ key: 'price'")
+    q_pos = c.find("colDefs.push({ key: 'qty'")
+    s_pos = c.find("colDefs.push({ key: 'sum'")
+    if p_pos == -1 or q_pos == -1 or s_pos == -1:
+        raise Exception("Canvas column definitions missing required keys")
+    if not (p_pos < q_pos < s_pos):
+        raise Exception("Canvas column order invalid: expected price < qty < sum")
+
+    # 2. PDF headers: price before qty
+    pdf_p = c.find("Ціна' : 'Price'")
+    pdf_q = c.find("К-сть' : 'Qty'")
+    pdf_s = c.find("Сума' : 'Total'")
+    if pdf_p == -1 or pdf_q == -1 or pdf_s == -1:
+        raise Exception("PDF header definitions missing required columns")
+    if not (pdf_p < pdf_q < pdf_s):
+        raise Exception("PDF column order invalid: expected price < qty < sum")
+
+    # 3. Excel headers: price before qty
+    xls_p = c.find("headers.push(currentLang === 'uk' ? 'Ціна за од.'")
+    xls_q = c.find("headers.push(currentLang === 'uk' ? 'К-сть'")
+    xls_s = c.find("headers.push(currentLang === 'uk' ? 'Сума'")
+    if xls_p == -1 or xls_q == -1 or xls_s == -1:
+        raise Exception("Excel header definitions missing required columns")
+    if not (xls_p < xls_q < xls_s):
+        raise Exception("Excel column order invalid: expected price < qty < sum")
+
+def check_storage_sync():
+    ajax_php = os.path.join(ROOT, 'includes', 'class-wp-calculator-ajax.php')
+    with open(ajax_php, 'r', encoding='utf-8') as fp:
+        c = fp.read()
+    if "update_option('wood_calc_store_backup', $save_payload, false)" not in c:
+        raise Exception("wood_calc_save_data must update wood_calc_store_backup")
+    if "$found_primary = (is_array($primary_stored) && !empty($primary_stored['initialized']));" not in c:
+        raise Exception("wood_calc_get_stored_data must prioritize initialized primary store")
+
 if __name__ == '__main__':
     run_check("PHP syntax & bracket balance", check_php_syntax)
     run_check("JS syntax (node --check, no PHP tags)", check_js_syntax)
@@ -109,4 +150,6 @@ if __name__ == '__main__':
     run_check("Backup button in settings tab", check_backup_in_settings)
     run_check("SemVer consistency", check_semver)
     run_check("Bilingual README structure", check_bilingual_readme)
+    run_check("Invoice column order consistency (Price before Qty)", check_column_order)
+    run_check("Storage backup synchronization & persistence", check_storage_sync)
     print("\n[SUCCESS] All regression & validation checks passed perfectly!")

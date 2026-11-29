@@ -848,7 +848,7 @@
         let saveDebounceTimer = null;
         let saveSequenceId = 0;
         let lastServerPayload = null;
-        function saveData(silent) {
+        function saveData(silent, immediate) {
             if (!isDataInitialized) return;
             const statusEl = document.getElementById('wc-status');
             if (!silent && statusEl) statusEl.textContent = t('syncing');
@@ -870,25 +870,26 @@
             localStorage.setItem(LOCAL_STORAGE_KEY, payloadJson);
             localStorage.setItem(LANG_STORAGE_KEY, currentLang);
 
-            // Debounce server AJAX requests by 250ms to prevent spamming database on rapid clicks/input.
+            // Clear any pending debounce timer
             if (saveDebounceTimer) {
                 clearTimeout(saveDebounceTimer);
                 saveDebounceTimer = null;
             }
 
-            // Avoid another database request when the effective payload did not change.
+            // Avoid duplicate database request when the effective payload did not change
             if (payloadJson === lastServerPayload) {
                 saveSequenceId++;
                 if (statusEl) statusEl.textContent = t('saved');
                 return;
             }
 
-            saveDebounceTimer = setTimeout(function() {
+            const sendSaveRequest = () => {
                 const currentSeq = ++saveSequenceId;
                 fetch(AJAX_URL + '?action=wood_calc_save&nonce=' + encodeURIComponent(NONCE), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
+                    body: payloadJson,
+                    keepalive: true
                 })
                 .then(r => r.json())
                 .then(res => {
@@ -903,8 +904,41 @@
                     isDataInitialized = true;
                     if (statusEl) statusEl.textContent = t('offline');
                 });
-            }, 250);
+            };
+
+            if (immediate) {
+                sendSaveRequest();
+            } else {
+                saveDebounceTimer = setTimeout(sendSaveRequest, 250);
+            }
         }
+
+        window.addEventListener('beforeunload', function() {
+            if (saveDebounceTimer) {
+                clearTimeout(saveDebounceTimer);
+                saveDebounceTimer = null;
+                const payload = {
+                    materials: materials,
+                    items: items,
+                    settings: {
+                        lang: currentLang,
+                        accent_color: accentColor,
+                        wipe_on_uninstall: wipeOnUninstall,
+                        currency: appCurrency,
+                        column_visibility: columnVisibility
+                    }
+                };
+                const payloadJson = JSON.stringify(payload);
+                if (payloadJson !== lastServerPayload) {
+                    fetch(AJAX_URL + '?action=wood_calc_save&nonce=' + encodeURIComponent(NONCE), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: payloadJson,
+                        keepalive: true
+                    });
+                }
+            }
+        });
 
         window.downloadDataBackup = function() {
             const data = {
@@ -1122,7 +1156,7 @@
             showConfirmModal(() => {
                 materials.splice(idx, 1);
                 renderMaterials();
-                saveData();
+                saveData(false, true);
             });
         };
 
@@ -1349,7 +1383,7 @@
             showConfirmModal(() => {
                 items = items.filter(it => String(it.id) !== String(id));
                 renderItems();
-                saveData();
+                saveData(false, true);
             });
         };
 
@@ -1413,7 +1447,7 @@
         window.askDeleteCatalogItem = function(id) {
             showConfirmModal(() => {
                 items = items.filter(it => String(it.id) !== String(id));
-                saveData();
+                saveData(false, true);
                 renderCatalogTab();
                 renderItems();
                 showToast(currentLang === 'uk' ? 'Виріб видалено з каталогу' : 'Item deleted from catalog', 'success');
@@ -2042,20 +2076,20 @@
                 let otherColsTotal = numColWidth;
                 if (hasMat) otherColsTotal += matColWidth;
                 if (hasDims) otherColsTotal += dimsColWidth;
-                if (hasQty) otherColsTotal += qtyColWidth;
                 if (hasPrice) otherColsTotal += priceColWidth;
+                if (hasQty) otherColsTotal += qtyColWidth;
                 if (hasSum) otherColsTotal += sumColWidth;
 
                 const nameColWidth = Math.max(200, totalTableWidth - otherColsTotal);
 
-                // Build column definitions
+                // Build column definitions in exact order: Name, Material, Dimensions, Price, Qty, Total
                 const colDefs = [];
                 colDefs.push({ key: 'num', title: '№', width: numColWidth });
                 colDefs.push({ key: 'name', title: currentLang === 'uk' ? 'НАЗВА ВИРОБУ' : 'PRODUCT NAME', width: nameColWidth });
                 if (hasMat) colDefs.push({ key: 'mat', title: currentLang === 'uk' ? 'МАТЕРІАЛ' : 'MATERIAL', width: matColWidth });
                 if (hasDims) colDefs.push({ key: 'dims', title: currentLang === 'uk' ? 'РОЗМІРИ' : 'DIMENSIONS', width: dimsColWidth });
-                if (hasQty) colDefs.push({ key: 'qty', title: currentLang === 'uk' ? 'К-СТЬ' : 'QTY', width: qtyColWidth });
                 if (hasPrice) colDefs.push({ key: 'price', title: currentLang === 'uk' ? 'ЦІНА' : 'PRICE', width: priceColWidth });
+                if (hasQty) colDefs.push({ key: 'qty', title: currentLang === 'uk' ? 'К-СТЬ' : 'QTY', width: qtyColWidth });
                 if (hasSum) colDefs.push({ key: 'sum', title: currentLang === 'uk' ? 'СУМА' : 'TOTAL', width: sumColWidth });
 
                 let startX = 36;
@@ -2285,11 +2319,11 @@
                 if (hasDims) {
                     row += '<td class="col-compact">' + dims + '</td>';
                 }
-                if (hasQty) {
-                    row += '<td class="col-compact" style="text-align:center;">' + q + '</td>';
-                }
                 if (hasPrice) {
                     row += '<td class="col-compact" style="text-align:right;">' + price + ' ' + t('curr') + '</td>';
+                }
+                if (hasQty) {
+                    row += '<td class="col-compact" style="text-align:center;">' + q + '</td>';
                 }
                 if (hasSum) {
                     row += '<td class="col-compact" style="text-align:right; font-weight:bold;">' + sum + ' ' + t('curr') + '</td>';
@@ -2301,8 +2335,8 @@
             let thsHtml = '<th class="col-compact" style="text-align:center;">№</th><th class="col-name">' + (currentLang === 'uk' ? 'Назва виробу' : 'Product name') + '</th>';
             if (hasMat) thsHtml += '<th class="col-compact">' + (currentLang === 'uk' ? 'Матеріал' : 'Material') + '</th>';
             if (hasDims) thsHtml += '<th class="col-compact">' + (currentLang === 'uk' ? 'Розміри' : 'Dimensions') + '</th>';
-            if (hasQty) thsHtml += '<th class="col-compact" style="text-align:center;">' + (currentLang === 'uk' ? 'К-сть' : 'Qty') + '</th>';
             if (hasPrice) thsHtml += '<th class="col-compact" style="text-align:right;">' + (currentLang === 'uk' ? 'Ціна' : 'Price') + '</th>';
+            if (hasQty) thsHtml += '<th class="col-compact" style="text-align:center;">' + (currentLang === 'uk' ? 'К-сть' : 'Qty') + '</th>';
             if (hasSum) thsHtml += '<th class="col-compact" style="text-align:right;">' + (currentLang === 'uk' ? 'Сума' : 'Total') + '</th>';
 
             let totalQtyHtml = hasQty
@@ -2358,8 +2392,8 @@
             let headers = ['№', currentLang === 'uk' ? 'Назва виробу' : 'Product name'];
             if (hasMat) headers.push(currentLang === 'uk' ? 'Матеріал' : 'Material');
             if (hasDims) headers.push(currentLang === 'uk' ? 'Розміри' : 'Dimensions');
-            if (hasQty) headers.push(currentLang === 'uk' ? 'К-сть' : 'Qty');
             if (hasPrice) headers.push(currentLang === 'uk' ? 'Ціна за од.' : 'Unit price');
+            if (hasQty) headers.push(currentLang === 'uk' ? 'К-сть' : 'Qty');
             if (hasSum) headers.push(currentLang === 'uk' ? 'Сума' : 'Total');
             csv += headers.join(';') + '\n';
 
@@ -2383,8 +2417,8 @@
                 let rowParts = [idx + 1, cleanCsvField(it.name)];
                 if (hasMat) rowParts.push(cleanCsvField(it.material || ''));
                 if (hasDims) rowParts.push(cleanCsvField(dims));
-                if (hasQty) rowParts.push(q);
                 if (hasPrice) rowParts.push(price);
+                if (hasQty) rowParts.push(q);
                 if (hasSum) rowParts.push(sum);
                 csv += rowParts.join(';') + '\n';
             });
@@ -2392,8 +2426,8 @@
             let summaryParts = ['', cleanCsvField((currentLang === 'uk' ? 'РАЗОМ' : 'TOTAL') + ':')];
             if (hasMat) summaryParts.push('');
             if (hasDims) summaryParts.push('');
-            if (hasQty) summaryParts.push(totalQty);
             if (hasPrice) summaryParts.push('');
+            if (hasQty) summaryParts.push(totalQty);
             if (hasSum) summaryParts.push(grandTotal.toFixed(2) + ' ' + t('curr'));
             csv += '\n' + summaryParts.join(';') + '\n';
 
@@ -2461,8 +2495,8 @@
                     line += ' (' + formatItemDims(it) + ')';
                 }
                 let details = [];
-                if (hasQty) details.push(q + (currentLang === 'uk' ? ' шт.' : ' pcs.'));
                 if (hasPrice) details.push(price + ' ' + t('curr'));
+                if (hasQty) details.push(q + (currentLang === 'uk' ? ' шт.' : ' pcs.'));
                 if (hasSum) details.push((currentLang === 'uk' ? 'разом: ' : 'total: ') + sum + ' ' + t('curr'));
                 if (details.length > 0) {
                     line += ' — ' + details.join(' × ');
@@ -2608,7 +2642,7 @@
             };
 
             items.unshift(newItem);
-            saveData(true);
+            saveData(true, true);
             renderItems();
             renderCatalogTab();
             updateCalculations();
